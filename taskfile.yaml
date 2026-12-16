@@ -185,8 +185,57 @@ tasks:
         TF_VAR_sealed_secrets_keys_yaml="$(age -d ~/sealed-secrets-dev-key.yaml.age)"
         terraform apply
 
-  argocd-ui:
+
+  # ---------------------------------------------------------------- overview
+
+  status:
+    desc: Cluster at a glance - Argo CD apps, broken pods, CronJobs, GridCast metrics
+    cmds:
+      - |
+        kubectl get applications -n argocd \
+          -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status'
+      - |
+        echo; echo "Pods not running (empty is good):"
+        kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded --no-headers 2>/dev/null || true
+      - |
+        echo; kubectl get cronjobs -n {{.NS}}
+
+  metrics:
+    desc: GridCast data and forecast metrics, read from the cluster API
+    cmds:
+      - |
+        echo; curl -s -H "Host: {{.HOST}}" http://localhost/metrics | grep '^gridcast_' | grep -v duration
+
+  top:
+    desc: Memory and CPU by pod, heaviest first
+    cmds:
+      - kubectl top pods -A --sort-by=memory | head -n 20
+
+# ---------------------------------------------------------------- user interfaces
+
+  ui-argocd:
     desc: Print the Argo CD admin password and open a port-forward to the UI
     cmds:
       - kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
       - kubectl port-forward svc/argocd-server -n argocd 8443:443
+
+  ui-grafana:
+    desc: Grafana on http://localhost:3000 (prints the admin password)
+    cmds:
+      - |
+        echo "Grafana  -> http://localhost:3000  user: admin  password: $(kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d)"
+      - kubectl port-forward -n monitoring svc/kps-grafana 3000:80
+
+  ui-prometheus:
+    desc: Prometheus on http://localhost:9090
+    cmds:
+      - kubectl port-forward -n monitoring svc/kps-prometheus 9090:9090
+
+  ui-mlflow:
+    desc: MLflow of the cluster on http://localhost:5001
+    cmds:
+      - kubectl port-forward -n mlflow svc/mlflow 5001:5000
+
+  ui:
+    desc: All the interfaces at once (Ctrl+C stops them all)
+    deps: [ui-argocd, ui-grafana, ui-prometheus, ui-mlflow]
